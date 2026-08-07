@@ -42,13 +42,13 @@ Technisch: dit is een timer (bijvoorbeeld een Azure Container Apps job of een Fu
 ## Concrete configuratie (na Stap 1, zodra je de Application URL hebt)
 Noem de Application URL van de Container App hieronder `<APP_URL>`.
 
-**Stap 2 - Entra (hergebruik de bestaande app "Academy Pages", client-id 646a6353-f18d-4566-84a9-73b2a8d9f23d):**
-- Voeg een platform **Web** toe met redirect-URI: `<APP_URL>/entra/callback` (let op: /entra/callback, dat is de server-naar-Entra-stap).
-- Maak een **client secret** aan en bewaar die in Key Vault (Stap 3). De code raakt de secret alleen via een omgevingsvariabele.
-- De permissies staan er al: Microsoft Graph `Sites.ReadWrite.All` en SharePoint `AllSites.Manage`, met admin consent. Niets extra's nodig.
+**Stap 2 - Entra (de eigen login-app "academy-pages-mcp", client-id 67858cf3-decf-403e-96b7-1fc7bf3c2b73):**
+- Platform **Web** met redirect-URI: `<APP_URL>/entra/callback` (let op: /entra/callback, dat is de server-naar-Entra-stap).
+- Er staat al 1 web-redirect en 1 client secret; controleer dat de redirect bovenstaande waarde is en bewaar de secret in Key Vault (Stap 3).
+- Controleer/voeg de **delegated** permissies toe op DEZE app (de eerdere consent stond op een andere app): Microsoft Graph `Sites.ReadWrite.All` en SharePoint (Office 365 SharePoint Online) `AllSites.Manage`, met admin consent.
 
 **Stap 4 - omgevingsvariabelen van de Container App:**
-- `GRAPH_CLIENT_ID` = 646a6353-f18d-4566-84a9-73b2a8d9f23d
+- `GRAPH_CLIENT_ID` = 67858cf3-decf-403e-96b7-1fc7bf3c2b73
 - `GRAPH_TENANT` = stamadvocaten.onmicrosoft.com
 - `GRAPH_CLIENT_SECRET` = (Key Vault-referentie naar de secret)
 - `PUBLIC_BASE_URL` = `<APP_URL>`
