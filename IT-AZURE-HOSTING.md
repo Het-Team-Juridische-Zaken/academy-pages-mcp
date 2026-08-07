@@ -38,3 +38,22 @@ De tool doet nog steeds: pagina maken (tekst, banner, eigenaar), publiceren en i
 Zodra de dienst op Azure draait, komt er een wekelijkse taak bij: die kijkt welke pagina's de afgelopen 7 dagen op de Academy zijn gepubliceerd of bijgewerkt, en post daar één kort overzichtsbericht van in huisstijl (als nieuws). Alleen posten als er iets nieuws is; lege weken overslaan.
 
 Technisch: dit is een timer (bijvoorbeeld een Azure Container Apps job of een Function met timer-trigger) die de bestaande dienst aanroept. **Let op de auth:** deze taak draait 's nachts zonder dat er een gebruiker inlogt, dus die kan niet "namens een gebruiker" (delegated) werken. Voor alleen dit wekelijkse overzichtsbericht is een **app-only** toegang nodig (de app post het zelf), strikt beperkt tot posten op de Academy-site (bij voorkeur via `Sites.Selected` op alleen die site). Dat is een gecontroleerde, afgebakende uitzondering: het gaat om één automatisch systeembericht, geen gebruiker-impersonatie. De rest van de tool (mensen die zelf pagina's maken) blijft gewoon per gebruiker (delegated).
+
+## Concrete configuratie (na Stap 1, zodra je de Application URL hebt)
+Noem de Application URL van de Container App hieronder `<APP_URL>`.
+
+**Stap 2 - Entra (hergebruik de bestaande app "Academy Pages", client-id 646a6353-f18d-4566-84a9-73b2a8d9f23d):**
+- Voeg een platform **Web** toe met redirect-URI: `<APP_URL>/entra/callback` (let op: /entra/callback, dat is de server-naar-Entra-stap).
+- Maak een **client secret** aan en bewaar die in Key Vault (Stap 3). De code raakt de secret alleen via een omgevingsvariabele.
+- De permissies staan er al: Microsoft Graph `Sites.ReadWrite.All` en SharePoint `AllSites.Manage`, met admin consent. Niets extra's nodig.
+
+**Stap 4 - omgevingsvariabelen van de Container App:**
+- `GRAPH_CLIENT_ID` = 646a6353-f18d-4566-84a9-73b2a8d9f23d
+- `GRAPH_TENANT` = stamadvocaten.onmicrosoft.com
+- `GRAPH_CLIENT_SECRET` = (Key Vault-referentie naar de secret)
+- `PUBLIC_BASE_URL` = `<APP_URL>`
+- `SP_SITE_URL` = https://stamadvocaten.sharepoint.com/sites/Academy
+
+**De connector-URL voor claude.ai** (org-breed aanzetten) = `<APP_URL>/mcp`
+
+De code publiceert zelf de OAuth-discovery (`/.well-known/oauth-protected-resource` en `/.well-known/oauth-authorization-server`), doet dynamic client registration, en federeert de login naar Entra. Getest: server start, discovery-metadata klopt, en `/mcp` zonder token geeft 401 (dat triggert de login). De volledige flow met Claude testen we na de deploy.

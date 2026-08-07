@@ -4,6 +4,7 @@
 // nooit Claude of de gebruiker in platte tekst.
 
 import { PublicClientApplication, LogLevel } from "@azure/msal-node";
+import { userContext } from "./context.mjs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,13 @@ const pca = new PublicClientApplication({
 });
 
 export async function getToken({ scopes = SCOPES, onDeviceCode } = {}) {
+  // Webmodus: het token van de ingelogde gebruiker staat klaar in de request-context.
+  // Werk dan namens die persoon (delegated). Zie oauth.mjs / http-server.mjs.
+  const ctx = userContext.getStore();
+  if (ctx && typeof ctx.tokenProvider === "function") {
+    return await ctx.tokenProvider(scopes);
+  }
+  // Lokale (stdio) modus: device-code + tokencache.
   // scopes standaard = Graph (Sites.ReadWrite.All). Voor het menu vragen we een
   // SharePoint-token op (andere scope); MSAL haalt dat stil op met hetzelfde account.
   const cache = pca.getTokenCache();

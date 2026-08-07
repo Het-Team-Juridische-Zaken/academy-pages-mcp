@@ -1,13 +1,8 @@
 #!/usr/bin/env node
-// CASCO webversie van de Academy-tool: dezelfde tools, maar als HTTP-dienst (remote MCP),
-// zodat hij centraal op Azure kan draaien en collega's niets hoeven te installeren.
-//
-// ⚠️ NOG NIET PRODUCTIEKLAAR - AUTHENTICATIE:
-// Deze casco gebruikt nog het lokale, gecachete token (via getToken). Dat betekent dat de
-// server als EEN gebruiker werkt. Dat is prima om de HTTP-kant lokaal te testen, maar MAG NIET
-// zo naar productie. Voor productie moet elke gebruiker per sessie inloggen via OAuth met Entra
-// (delegated, Optie A), zodat de server namens die persoon werkt. Dat stuk wordt afgewired
-// zodra IT de Entra web-app (redirect-URI + secret) heeft klaargezet. Zie IT-AZURE-HOSTING.md.
+// Webversie van de Academy-tool: dezelfde tools als HTTP-dienst (remote MCP),
+// met per-gebruiker login via OAuth (federeert naar Entra, zie oauth.mjs).
+// Elke gebruiker logt via Claude in met het HTJZ-account; de dienst werkt namens
+// die persoon (delegated, Optie A). v1 - live te testen met Claude na de deploy.
 
 import express from "express";
 import { randomUUID } from "node:crypto";
@@ -17,12 +12,13 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { createConceptPage, updatePageText, publishPage, listPages } from "./graph.mjs";
 import { listMenu, addMenuItem } from "./sharepoint.mjs";
+import { mountOAuth } from "./oauth.mjs";
 
 const ok = (obj) => ({ content: [{ type: "text", text: JSON.stringify(obj, null, 2) }] });
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: String(e?.message || e) }] });
 
 function buildServer() {
-  const server = new McpServer({ name: "academy-pages-mcp-web", version: "0.2.0" });
+  const server = new McpServer({ name: "academy-pages-mcp-web", version: "0.3.0" });
 
   server.tool("academy_create_concept_page",
     "Maak een nieuwe concept-pagina op de HTJZ Academy. name, title, bodyHtml; optioneel bannerUrl en ownerEmail.",
@@ -54,13 +50,17 @@ function buildServer() {
 
 const app = express();
 app.use(express.json({ limit: "4mb" }));
+app.use(express.urlencoded({ extended: true }));
 
-app.get("/health", (_req, res) => res.json({ ok: true, name: "academy-pages-mcp-web", version: "0.2.0" }));
+// OAuth-routes (discovery, register, authorize, callback, token) + de beveiliging voor /mcp.
+const requireUser = mountOAuth(app);
 
-// Stateful MCP over Streamable HTTP: een sessie per initialize.
+app.get("/health", (_req, res) => res.json({ ok: true, name: "academy-pages-mcp-web", version: "0.3.0" }));
+
+// MCP over Streamable HTTP, per sessie, achter de login.
 const transports = {};
 
-app.post("/mcp", async (req, res) => {
+app.post("/mcp", requireUser, async (req, res) => {
   const sid = req.headers["mcp-session-id"];
   let transport;
   if (sid && transports[sid]) {
@@ -84,8 +84,8 @@ const handleSession = async (req, res) => {
   if (!sid || !transports[sid]) { res.status(400).send("Geen geldige MCP-sessie"); return; }
   await transports[sid].handleRequest(req, res);
 };
-app.get("/mcp", handleSession);
-app.delete("/mcp", handleSession);
+app.get("/mcp", requireUser, handleSession);
+app.delete("/mcp", requireUser, handleSession);
 
 const port = process.env.PORT || 8080;
-app.listen(port, () => console.error(`[academy-pages-mcp-web] luistert op poort ${port} (CASCO: auth nog niet productieklaar)`));
+app.listen(port, () => console.error(`[academy-pages-mcp-web] luistert op poort ${port}`));
