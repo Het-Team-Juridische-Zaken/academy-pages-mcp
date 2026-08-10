@@ -20,9 +20,18 @@ const BASE_URL = (process.env.PUBLIC_BASE_URL || "http://localhost:8080").replac
 const ENTRA_REDIRECT = `${BASE_URL}/entra/callback`;
 const GRAPH_SCOPES = ["Sites.ReadWrite.All", "offline_access", "openid", "profile"];
 
-const cca = new ConfidentialClientApplication({
-  auth: { clientId: CLIENT_ID, authority: `https://login.microsoftonline.com/${TENANT}`, clientSecret: CLIENT_SECRET },
-});
+// Lazy: pas construeren wanneer de login echt gebruikt wordt. Zo start de dienst ook
+// als de secret nog niet is geconfigureerd (health + discovery blijven werken).
+let _client = null;
+function getCca() {
+  if (!_client) {
+    if (!CLIENT_SECRET) throw new Error("GRAPH_CLIENT_SECRET is niet geconfigureerd");
+    _client = new ConfidentialClientApplication({
+      auth: { clientId: CLIENT_ID, authority: `https://login.microsoftonline.com/${TENANT}`, clientSecret: CLIENT_SECRET },
+    });
+  }
+  return _client;
+}
 const pkce = new CryptoProvider();
 
 const clients = new Map();   // client_id -> { redirect_uris }
@@ -65,7 +74,7 @@ export function mountOAuth(app) {
       const { verifier, challenge } = await pkce.generatePkceCodes();
       const entraState = rnd(16);
       pending.set(entraState, { claudeRedirect: redirect_uri, claudeState: state || "", codeChallenge: code_challenge, entraVerifier: verifier });
-      const url = await cca.getAuthCodeUrl({ scopes: GRAPH_SCOPES, redirectUri: ENTRA_REDIRECT, codeChallenge: challenge, codeChallengeMethod: "S256", state: entraState });
+      const url = await getCca().getAuthCodeUrl({ scopes: GRAPH_SCOPES, redirectUri: ENTRA_REDIRECT, codeChallenge: challenge, codeChallengeMethod: "S256", state: entraState });
       res.redirect(url);
     } catch (e) { res.status(500).send("Authorize-fout: " + e.message); }
   });
@@ -76,7 +85,7 @@ export function mountOAuth(app) {
       const p = pending.get(req.query.state);
       if (!p) return res.status(400).send("Onbekende state");
       pending.delete(req.query.state);
-      const result = await cca.acquireTokenByCode({ code: req.query.code, scopes: GRAPH_SCOPES, redirectUri: ENTRA_REDIRECT, codeVerifier: p.entraVerifier });
+      const result = await getCca().acquireTokenByCode({ code: req.query.code, scopes: GRAPH_SCOPES, redirectUri: ENTRA_REDIRECT, codeVerifier: p.entraVerifier });
       const mcpCode = rnd(24);
       authCodes.set(mcpCode, { homeAccountId: result.account?.homeAccountId, codeChallenge: p.codeChallenge, expiresAt: Date.now() + 5 * 60 * 1000 });
       const sep = p.claudeRedirect.includes("?") ? "&" : "?";
@@ -105,9 +114,9 @@ export function mountOAuth(app) {
       res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${BASE_URL}/.well-known/oauth-protected-resource"`);
       return res.status(401).json({ error: "invalid_token" });
     }
-    const account = await cca.getTokenCache().getAccountByHomeId(rec.homeAccountId);
+    const account = await getCca().getTokenCache().getAccountByHomeId(rec.homeAccountId);
     if (!account) return res.status(401).json({ error: "invalid_token", error_description: "account niet gevonden" });
-    const tokenProvider = async (scopes) => (await cca.acquireTokenSilent({ account, scopes })).accessToken;
+    const tokenProvider = async (scopes) => (await getCca().acquireTokenSilent({ account, scopes })).accessToken;
     userContext.run({ tokenProvider, account }, () => next());
   };
 }
